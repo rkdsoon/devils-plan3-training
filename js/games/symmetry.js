@@ -9,7 +9,7 @@ const K = (x, y) => x + ',' + y;
 
 export function config(s) {
   const P = s <= 10 ? 2 : s <= 30 ? 3 : s <= 55 ? 4 : s <= 80 ? 5 : 6;
-  return { P, flip: s > 40, diag: s > 60, B: P >= 5 ? 12 : 10 };
+  return { P, flip: s > 40, diag: s > 60, B: P >= 5 ? 14 : 12 };
 }
 
 // 대칭 도형을 먼저 키우고 조각으로 자른다 → 해답이 반드시 있다
@@ -92,7 +92,7 @@ export default {
     '완성한 도형은 <b>한 번 접었을 때 양쪽이 정확히 겹치는</b> 선대칭 도형이어야 해. 목표 그림은 없고, 대칭축(세로·가로·대각선)도 스스로 찾아야 해.',
     '조각은 R 키나 버튼으로 90° 돌릴 수 있어. 스테이지 41부터는 F 키로 <b>뒤집기</b>도 가능하고, 61부터는 대각선 대칭이 정답인 판도 나와.',
     '원작은 먼저 완성하고 벨을 누르는 쪽이 이기는 대결이었어. 여기서는 코치가 같은 조각으로 경쟁해.',
-    '조작: 아래 조각을 누르고 판 위 칸을 눌러 놓아. 놓인 조각을 누르면 다시 집어 들 수 있어.',
+    '조작: 조각은 처음부터 판 위에 흩어져 있어. <b>끌어서 옮기고</b>, <b>짧게 누르면 90° 회전</b>해. 뒤집기는 조각을 고른 뒤 버튼이나 F 키(또는 더블클릭). 맞춰 보다가 모든 조각이 이어지고 대칭이 되는 순간 완성이야.',
   ],
   bands: [
     { from: 1, to: 10, label: '조각 2개' }, { from: 11, to: 30, label: '조각 3개' }, { from: 31, to: 55, label: '조각 4개 · 41부터 뒤집기' }, { from: 56, to: 80, label: '조각 5개 · 61부터 대각선' }, { from: 81, to: 100, label: '조각 6개' },
@@ -108,41 +108,61 @@ export default {
       let shape = s.shape;
       for (let r = rng.int(0, 3); r > 0; r--) shape = rot(shape);
       if (cfg.flip && rng.chance(0.5)) shape = flip(shape);
-      return { id: i, shape, at: null };
+      return { id: i, shape, at: [0, 0] };
     });
-    let held = pieces[0].id, hover = null, done = false;
+    let sel = 0, done = false, sym = { ok: false };
 
     root.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;gap:12px">
-      <svg id="bd" viewBox="0 0 ${B * CS} ${B * CS}" style="width:100%;max-width:min(520px,70vh);touch-action:none;background:#120f15;border-radius:12px"></svg>
-      <div class="row" style="justify-content:center"><button class="btn sm" id="rot">회전 (R)</button>${cfg.flip ? '<button class="btn sm" id="flp">뒤집기 (F)</button>' : ''}<button class="btn sm ghost" id="back">판 비우기</button></div>
-      <div id="tray" class="row" style="justify-content:center;gap:10px"></div></div>`;
-    const bd = root.querySelector('#bd'), tray = root.querySelector('#tray');
+      <svg id="bd" viewBox="0 0 ${B * CS} ${B * CS}" style="width:100%;max-width:min(560px,72vh);touch-action:none;user-select:none;background:#120f15;border-radius:12px;cursor:grab"></svg>
+      <div class="row" style="justify-content:center"><button class="btn sm" id="rot">고른 조각 회전 (R)</button>${cfg.flip ? '<button class="btn sm" id="flp">뒤집기 (F)</button>' : ''}<button class="btn sm ghost" id="back">다시 흩기</button></div>
+      <p class="hint-txt" style="margin:0">끌어서 옮기기 · 짧게 눌러 회전${cfg.flip ? ' · 더블클릭으로 뒤집기' : ''}</p></div>`;
+    const bd = root.querySelector('#bd');
 
+    const cellsOf = (p, at = p.at) => p.shape.map(([x, y]) => [at[0] + x, at[1] + y]);
     const occupied = (except) => {
       const m = new Map();
-      for (const p of pieces) if (p.at && p.id !== except) for (const [x, y] of p.shape) m.set(K(p.at[0] + x, p.at[1] + y), p.id);
+      for (const p of pieces) if (p.id !== except) for (const c of cellsOf(p)) m.set(K(...c), p.id);
       return m;
     };
-    const fits = (p, at) => { const occ = occupied(p.id); return p.shape.every(([x, y]) => { const X = at[0] + x, Y = at[1] + y; return X >= 0 && Y >= 0 && X < B && Y < B && !occ.has(K(X, Y)); }); };
-    const pieceSvg = (shape, color, ox, oy, s, op = 1, stroke = '#0f0d11') => shape.map(([x, y]) => `<rect x="${(ox + x) * s + 1}" y="${(oy + y) * s + 1}" width="${s - 2}" height="${s - 2}" rx="4" fill="${color}" opacity="${op}" stroke="${stroke}" stroke-width="2"/>`).join('');
+    const inside = (shape, at) => shape.every(([x, y]) => at[0] + x >= 0 && at[1] + y >= 0 && at[0] + x < B && at[1] + y < B);
+    const fits = (p, at, shape = p.shape) => { const occ = occupied(p.id); return inside(shape, at) && shape.every(([x, y]) => !occ.has(K(at[0] + x, at[1] + y))); };
 
+    // 조각을 판 위에 서로 떨어뜨려 흩어 놓는다 (붙어 있으면 처음부터 힌트가 되니까 한 칸씩 띄운다)
+    function scatter(list = pieces) {
+      for (const p of list) p.at = [-99, -99];
+      for (const p of list) {
+        const w = Math.max(...p.shape.map((c) => c[0])) + 1, h = Math.max(...p.shape.map((c) => c[1])) + 1;
+        let best = null;
+        for (let t = 0; t < 400 && !best; t++) {
+          const at = [rng.int(0, B - w), rng.int(0, B - h)];
+          const occ = occupied(p.id);
+          const gap = t < 300;
+          const ok = inside(p.shape, at) && p.shape.every(([x, y]) => {
+            for (let dx = gap ? -1 : 0; dx <= (gap ? 1 : 0); dx++) for (let dy = gap ? -1 : 0; dy <= (gap ? 1 : 0); dy++) if (occ.has(K(at[0] + x + dx, at[1] + y + dy))) return false;
+            return true;
+          });
+          if (ok) best = at;
+        }
+        p.at = best || [0, 0];
+      }
+    }
+
+    const rectSvg = (x, y, color, extra = '') => `<rect x="${x * CS + 1}" y="${y * CS + 1}" width="${CS - 2}" height="${CS - 2}" rx="5" fill="${color}" ${extra}/>`;
     function render() {
       let s = '';
       for (let i = 0; i <= B; i++) s += `<line x1="${i * CS}" y1="0" x2="${i * CS}" y2="${B * CS}" stroke="#2a2430"/><line x1="0" y1="${i * CS}" x2="${B * CS}" y2="${i * CS}" stroke="#2a2430"/>`;
-      for (const p of pieces) if (p.at) s += pieceSvg(p.shape, PCOL[p.id], p.at[0], p.at[1], CS);
-      const hp = pieces.find((p) => p.id === held);
-      if (hp && hover && !done) s += pieceSvg(hp.shape, PCOL[hp.id], hover[0], hover[1], CS, fits(hp, hover) ? 0.5 : 0.22, '#fff');
+      s += '<g id="ghost"></g>';
+      // 고른 조각을 맨 위에 그린다
+      for (const p of [...pieces].sort((a, b) => (a.id === sel) - (b.id === sel))) {
+        const st = p.id === sel && !done ? 'stroke="#fff" stroke-width="3"' : 'stroke="#0f0d11" stroke-width="2"';
+        s += `<g data-p="${p.id}" style="cursor:grab">${p.shape.map(([x, y]) => rectSvg(p.at[0] + x, p.at[1] + y, PCOL[p.id], st)).join('')}</g>`;
+      }
       if (done && sym.ok) s += axisLine();
       bd.innerHTML = s;
-      tray.innerHTML = pieces.filter((p) => !p.at).map((p) => {
-        const w = Math.max(...p.shape.map((c) => c[0])) + 1, h = Math.max(...p.shape.map((c) => c[1])) + 1;
-        return `<button class="btn" data-p="${p.id}" aria-pressed="${p.id === held}" style="padding:8px;border:2px solid ${p.id === held ? '#fff' : 'var(--line)'}"><svg width="${w * 22}" height="${h * 22}" viewBox="0 0 ${w * 22} ${h * 22}">${pieceSvg(p.shape, PCOL[p.id], 0, 0, 22)}</svg></button>`;
-      }).join('') || '<span style="color:var(--mute)">모든 조각을 놓았어</span>';
-      ctx.setStatus(`<span class="pill">조각 <b>${pieces.filter((p) => p.at).length}</b>/${pieces.length}</span><span class="pill">칸 <b>${gen.size}</b></span>${cfg.flip ? '<span class="pill">뒤집기 가능</span>' : ''}<span class="pill">힌트 <b>${ctx.hints}</b></span>`);
+      ctx.setStatus(`<span class="pill">조각 <b>${pieces.length}</b>개</span><span class="pill">칸 <b>${gen.size}</b></span>${cfg.flip ? '<span class="pill">뒤집기 가능</span>' : ''}<span class="pill">힌트 <b>${ctx.hints}</b></span>`);
     }
-    let sym = { ok: false };
     function axisLine() {
-      const cells = []; for (const p of pieces) for (const [x, y] of p.shape) cells.push([p.at[0] + x, p.at[1] + y]);
+      const cells = pieces.flatMap((p) => cellsOf(p));
       const xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]);
       const x0 = Math.min(...xs) * CS, x1 = (Math.max(...xs) + 1) * CS, y0 = Math.min(...ys) * CS, y1 = (Math.max(...ys) + 1) * CS;
       const st = 'stroke="#fff" stroke-width="3" stroke-dasharray="8 6"';
@@ -151,40 +171,97 @@ export default {
       if (sym.name === '↘ 대각선') return `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" ${st}/>`;
       return `<line x1="${x1}" y1="${y0}" x2="${x0}" y2="${y1}" ${st}/>`;
     }
-    const cellAt = (e) => { const r = bd.getBoundingClientRect(); return [Math.floor(((e.clientX - r.left) / r.width) * B), Math.floor(((e.clientY - r.top) / r.height) * B)]; };
-    bd.addEventListener('pointermove', (e) => { if (done) return; const c = cellAt(e); if (!hover || c[0] !== hover[0] || c[1] !== hover[1]) { hover = c; render(); } });
-    bd.addEventListener('pointerleave', () => { hover = null; render(); });
-    bd.addEventListener('click', (e) => {
+
+    // 회전·뒤집기는 잡은 칸(없으면 조각 가운데)을 중심으로. 자리가 없으면 가까운 빈자리로 살짝 민다
+    function transform(p, fn, pivot) {
+      const before = cellsOf(p);
+      const pv = pivot || before[Math.floor(before.length / 2)];
+      const idx = before.findIndex((c) => c[0] === pv[0] && c[1] === pv[1]);
+      const raw = p.shape.map(([x, y]) => [x, y]);
+      // 같은 칸이 변환 뒤 어디로 가는지 추적
+      const tagged = fn(raw.map((c, i) => [...c, i]));
+      const shape = norm(tagged.map(([x, y]) => [x, y]));
+      const mx = Math.min(...tagged.map((c) => c[0])), my = Math.min(...tagged.map((c) => c[1]));
+      const moved = tagged.find((c) => c[2] === (idx < 0 ? 0 : idx));
+      const base = [pv[0] - (moved[0] - mx), pv[1] - (moved[1] - my)];
+      for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+        const at = [base[0] + dx, base[1] + dy];
+        if (fits(p, at, shape)) { p.shape = shape; p.at = at; return true; }
+      }
+      say('돌릴 자리가 없어. 조각을 빈 곳으로 옮긴 다음 돌려 봐.', 'warn');
+      return false;
+    }
+    const rotT = (cells) => cells.map(([x, y, i]) => [-y, x, i]);
+    const flipT = (cells) => cells.map(([x, y, i]) => [-x, y, i]);
+
+    // ── 드래그 ──
+    const pt = (e) => { const r = bd.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * B, ((e.clientY - r.top) / r.height) * B]; };
+    let drag = null;
+    bd.addEventListener('pointerdown', (e) => {
       if (done) return;
-      const c = cellAt(e);
-      const owner = occupied(-1).get(K(...c));
-      const hp = pieces.find((p) => p.id === held);
-      if (hp && fits(hp, c)) { hp.at = c; held = pieces.find((p) => !p.at)?.id ?? null; hover = null; render(); check(); return; }
-      if (owner !== undefined) { const p = pieces[owner]; p.at = null; held = p.id; render(); return; }
-      if (hp) say('그 자리에는 놓을 수 없어. 다른 조각과 겹치거나 판 밖으로 나가.', 'warn');
+      const g = e.target.closest('[data-p]'); if (!g) return;
+      const p = pieces[+g.dataset.p];
+      const [fx, fy] = pt(e);
+      sel = p.id;
+      drag = { p, g: null, start: [fx, fy], cell: [Math.floor(fx), Math.floor(fy)], moved: false, id: e.pointerId };
+      bd.setPointerCapture(e.pointerId);
+      render();
+      drag.g = bd.querySelector(`[data-p="${p.id}"]`);
+      e.preventDefault();
     });
-    tray.addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) { held = +b.dataset.p; render(); } });
-    const doRot = () => { const p = pieces.find((q) => q.id === held); if (p) { p.shape = rot(p.shape); render(); } };
-    const doFlip = () => { if (!cfg.flip) return; const p = pieces.find((q) => q.id === held); if (p) { p.shape = flip(p.shape); render(); } };
+    bd.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const [fx, fy] = pt(e);
+      const dx = fx - drag.start[0], dy = fy - drag.start[1];
+      if (!drag.moved && Math.hypot(dx, dy) < 0.25) return;
+      drag.moved = true;
+      bd.style.cursor = 'grabbing';
+      drag.g.setAttribute('transform', `translate(${dx * CS} ${dy * CS})`);
+      drag.g.setAttribute('opacity', '0.85');
+      const at = [drag.p.at[0] + Math.round(dx), drag.p.at[1] + Math.round(dy)];
+      const ok = fits(drag.p, at);
+      bd.querySelector('#ghost').innerHTML = drag.p.shape.map(([x, y]) => rectSvg(at[0] + x, at[1] + y, ok ? 'rgba(255,255,255,.18)' : 'rgba(224,49,63,.25)', `stroke="${ok ? '#fff' : '#e0313f'}" stroke-dasharray="4 4"`)).join('');
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d0 = drag; drag = null; bd.style.cursor = 'grab';
+      if (!d0.moved) { transform(d0.p, rotT, d0.cell); render(); check(); return; }
+      const [fx, fy] = pt(e);
+      const at = [d0.p.at[0] + Math.round(fx - d0.start[0]), d0.p.at[1] + Math.round(fy - d0.start[1])];
+      if (fits(d0.p, at)) d0.p.at = at;
+      render(); check();
+    };
+    bd.addEventListener('pointerup', end);
+    bd.addEventListener('pointercancel', end);
+    bd.addEventListener('dblclick', (e) => {
+      if (done || !cfg.flip) return;
+      const g = e.target.closest('[data-p]'); if (!g) return;
+      const p = pieces[+g.dataset.p];
+      // 더블클릭의 두 번 누름이 회전을 두 번 했으니 되돌리고 뒤집는다
+      transform(p, rotT); transform(p, rotT);
+      const [fx, fy] = pt(e); transform(p, flipT, [Math.floor(fx), Math.floor(fy)]); render(); check();
+    });
+    const doRot = () => { if (done) return; transform(pieces[sel], rotT); render(); check(); };
+    const doFlip = () => { if (done || !cfg.flip) return; transform(pieces[sel], flipT); render(); check(); };
     root.querySelector('#rot').onclick = doRot;
     root.querySelector('#flp')?.addEventListener('click', doFlip);
-    root.querySelector('#back').onclick = () => { if (done) return; pieces.forEach((p) => (p.at = null)); held = 0; render(); };
-    const onKey = (e) => { if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') doRot(); if (e.key === 'f' || e.key === 'F' || e.key === 'ㄹ') doFlip(); };
+    root.querySelector('#back').onclick = () => { if (done) return; scatter(); render(); };
+    const onKey = (e) => { if (e.target.tagName === 'INPUT') return; if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') doRot(); if (e.key === 'f' || e.key === 'F' || e.key === 'ㄹ') doFlip(); };
     document.addEventListener('keydown', onKey);
 
+    let warned = false;
     function check() {
-      if (pieces.some((p) => !p.at)) return;
-      const cells = []; for (const p of pieces) for (const [x, y] of p.shape) cells.push([p.at[0] + x, p.at[1] + y]);
-      if (!connected(cells)) { say('조각이 모두 이어져 있지 않아. 하나의 도형이 되도록 붙여 줘.', 'warn'); return; }
+      const cells = pieces.flatMap((p) => cellsOf(p));
+      if (!connected(cells)) return;
       sym = symmetryOf(cells);
-      if (!sym.ok) { say(`아직 대칭이 아니야. ${sym.name} 기준으로 맞지 않는 칸이 ${sym.miss}개야. 그 축을 기준으로 생각해 봐.`, 'warn'); return; }
+      if (!sym.ok) { if (!warned) { warned = true; say(`모든 조각이 이어졌어! 하지만 아직 대칭이 아니야. ${sym.name} 기준으로 맞지 않는 칸이 ${sym.miss}개야.`, 'warn'); } return; }
       done = true; race.stop(); render();
       const late = race.finished;
       const stars = late ? 1 : ctx.hints === 0 ? 3 : ctx.hints <= 2 ? 2 : 1;
-      say(`완성! <b>${sym.name}</b> 대칭이야. 조각을 머릿속으로 돌려 보는 게 공간지각 훈련의 핵심이야.`, 'good');
+      say(`완성! <b>${sym.name}</b> 대칭이야. 조각을 돌려 보며 짝을 찾는 감각이 공간지각 훈련의 핵심이야.`, 'good');
       ctx.finish({ win: true, stars, text: late ? '완성했지만 코치가 먼저 벨을 눌렀어.' : `${sym.name} 대칭 도형 완성!` });
     }
-
+    scatter();
     let hl = 0;
     function hint() {
       if (done) return;
@@ -194,13 +271,21 @@ export default {
         say(`전체 칸 수는 ${gen.size}개야. ${odd ? '홀수니까 <b>대칭축 위에 놓이는 칸</b>이 반드시 있어(축이 칸 한가운데를 지나).' : '짝수라서 축이 칸 사이를 지나는 경우가 많아.'} ${gen.axis === 'diag' ? '이번 판은 <b>대각선</b> 대칭이 정답이야. 도형의 가로·세로 크기가 같아야 해.' : '세로나 가로 대칭으로 풀 수 있어.'} 크기가 같은 조각끼리는 축을 사이에 두고 마주 보는 짝일 가능성이 높아.`, 'tip');
         return;
       }
-      // 해답 조각을 하나씩 정위치에 놓아 준다 (판 가운데 기준)
+      // 해답 조각을 하나씩 정위치에 놓아 준다 (판 가운데 기준). 나머지 조각은 빈 곳으로 비킨다
       const w = Math.max(...gen.solution.flatMap((s) => s.shape.map((c) => c[0] + s.ox))) + 1, h = Math.max(...gen.solution.flatMap((s) => s.shape.map((c) => c[1] + s.oy))) + 1;
       const bx = Math.floor((B - w) / 2), by = Math.floor((B - h) / 2);
       const k = Math.min(pieces.length, hl - 1);
-      pieces.forEach((p) => (p.at = null));
       for (let i = 0; i < k; i++) { pieces[i].shape = gen.solution[i].shape; pieces[i].at = [bx + gen.solution[i].ox, by + gen.solution[i].oy]; }
-      held = pieces.find((p) => !p.at)?.id ?? null;
+      const zone = new Set(); for (const s of gen.solution) for (const [x, y] of s.shape) for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) zone.add(K(bx + s.ox + x + dx, by + s.oy + y + dy));
+      const rest = pieces.slice(k);
+      for (const p of rest) p.at = [-99, -99];
+      for (const p of rest) {
+        const wp = Math.max(...p.shape.map((c) => c[0])) + 1, hp = Math.max(...p.shape.map((c) => c[1])) + 1;
+        let at = null;
+        for (let t = 0; t < 600 && !at; t++) { const c = [rng.int(0, B - wp), rng.int(0, B - hp)]; if (fits(p, c) && (t > 450 || p.shape.every(([x, y]) => !zone.has(K(c[0] + x, c[1] + y))))) at = c; }
+        p.at = at || [0, 0];
+      }
+      sel = rest[0]?.id ?? 0;
       render();
       say(`해답 조각 ${k}개를 제자리에 놓았어. 나머지 조각을 어떻게 돌려야 맞을지 봐.`, 'tip');
       check();
@@ -208,8 +293,8 @@ export default {
 
     const d = ctx.stage / 100;
     const race = createRace(ctx.raceEl, '코치 조립', (cfg.P * (12000 - 5000 * d) + 15000) * (cfg.flip ? 1.2 : 1), () => !done && say('<b>땡!</b> 코치가 먼저 벨을 눌렀어. 너도 완성하면 별 1개로 클리어야.', 'info'));
-    if (ctx.stage === 1) say('대칭 퍼즐이야! 조각을 모두 붙여서 <b>반으로 접으면 꼭 겹치는</b> 도형을 만들어. 목표 그림은 없어. 어떤 대칭 도형이든 돼. 조각을 누르고 판을 눌러 놓아 봐.', 'info');
-    else if (ctx.stage === 41) say('이제 조각을 <b>뒤집을 수</b> 있어(F). 거울상 조각을 알아보는 눈이 필요해.', 'info');
+    if (ctx.stage === 1) say('대칭 퍼즐이야! 판 위의 조각을 <b>끌어서</b> 모두 붙이고, <b>짧게 눌러 돌려 가며</b> 반으로 접으면 꼭 겹치는 도형을 만들어. 목표 그림은 없어. 어떤 대칭 도형이든 돼.', 'info');
+    else if (ctx.stage === 41) say('이제 조각을 <b>뒤집을 수</b> 있어(더블클릭 또는 F). 거울상 조각을 알아보는 눈이 필요해.', 'info');
     else if (ctx.stage === 61) say('대각선 대칭이 나오기 시작해. 도형을 45° 기울여 상상해 봐.', 'info');
     else say(`조각 ${cfg.P}개, 총 ${gen.size}칸. 코치도 조립을 시작했어.`, 'info');
     render();

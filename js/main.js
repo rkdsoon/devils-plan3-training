@@ -4,8 +4,11 @@ import hiddenword from './games/hiddenword.js';
 import magic from './games/magic.js';
 import nemo from './games/nemo.js';
 import symmetry from './games/symmetry.js';
+import pointgomoku from './games/pointgomoku.js';
+import cardjanggi from './games/cardjanggi.js';
+import equation from './games/equation.js';
 
-const GAMES = [colorlink, hiddenword, magic, nemo, symmetry];
+const GAMES = [colorlink, hiddenword, magic, nemo, symmetry, pointgomoku, cardjanggi, equation];
 const byId = Object.fromEntries(GAMES.map((g) => [g.id, g]));
 const STAGES = 100;
 
@@ -54,10 +57,9 @@ function renderHome() {
   app.innerHTML = `
   <section class="hero">
     <div>
-      <h1>게임 다섯 개, 스테이지 오백 개.<br><em>코치 데비</em>와 1:1로 붙어 봐.</h1>
+      <h1>게임 여덟 개, 스테이지 팔백 개.<br><em>코치 데비</em>와 1:1로 붙어 봐.</h1>
       <p>데블스 플랜 3(데드 어게인)에 나온 게임을 혼자서 연습하는 트레이닝 룸이야. 컴퓨터는 네 상대이면서 코치야. 수를 둘 때마다 왜 좋은지, 어디가 위험한지 알려 주고, 네가 성장하면 더 세게 나올 거야.</p>
       <div class="row"><span class="pill">클리어 <b>${total}</b> / ${GAMES.length * STAGES}</span>
-      <button class="btn sm ghost" id="unlock">${store.unlockAll() ? '순서대로 열기' : '모든 스테이지 열기'}</button>
       <button class="btn sm ghost" id="reset">기록 초기화</button></div>
     </div>
     <div class="radar">${radarSvg()}</div>
@@ -76,7 +78,6 @@ function renderHome() {
     }).join('')}
   </section>
   <p class="note">규칙은 방송과 팬 정리 자료를 바탕으로 1인용에 맞게 다시 구성했어. 원작과 세부 규칙이 다를 수 있어. 기록은 이 브라우저에만 저장돼.</p>`;
-  app.querySelector('#unlock').onclick = () => { store.setUnlockAll(!store.unlockAll()); renderHome(); };
   app.querySelector('#reset').onclick = () => {
     openModal(`<h2>기록을 지울까?</h2><p>모든 별과 능력치가 사라져. 되돌릴 수 없어.</p><div class="row"><button class="btn primary" id="yes">지우기</button><button class="btn" id="no">취소</button></div>`);
     modal.querySelector('#yes').onclick = () => { store.reset(); closeModal(); renderHome(); };
@@ -85,7 +86,7 @@ function renderHome() {
 }
 
 // ── 스테이지 선택 ──
-function isOpen(g, n) { return store.unlockAll() || n <= store.maxCleared(g.id) + 1; }
+function isOpen(g, n) { return n >= 1 && n <= STAGES; } // 아무 스테이지나 바로 플레이할 수 있다
 
 function renderGame(g) {
   setCrumbs([['홈', '#home'], [g.title]]);
